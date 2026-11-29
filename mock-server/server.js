@@ -7,6 +7,8 @@
 //   MOCK_DELAY_MS=800 npm run mock            # slow every response down (to test loading states)
 //   MOCK_MAX_UPLOAD_MB=1 npm run mock         # upload limit (default 100, 0 = no limit)
 //   MOCK_STORAGE_DIR=.cobalt-server npm run mock  # serve the runs stored there, not the seed runs
+//   MOCK_USER_NAME="Ada Lovelace" MOCK_USER_EMAIL=ada@example.com MOCK_USER_ROLE=admin npm run mock
+//                                             # the user GET /api/me returns (also MOCK_USER_DESCRIPTION)
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { SEED_RUNS, loadRuns, runSummary, sortRunsNewestFirst } from './runs.js';
@@ -22,6 +24,7 @@ import {
   statsRow,
   writeRecords,
 } from './sequences.js';
+import { ROLES, makeUser, roleById, roleByName, userView } from './users.js';
 
 export const VERSION = '0.2.0';
 export const TITLE = 'Cobalt Sequence Lab';
@@ -406,7 +409,7 @@ const ROUTES = [
   ['POST', /^\/validate$/, handleValidate, { body: 'form' }],
   ['POST', /^\/stats$/, handleStats, { body: 'form' }],
   ['POST', /^\/normalize$/, handleNormalize, { body: 'form' }],
-  ['GET', /^\/me$/, async ({ ctx }) => json(200, { name: ctx.userName }), {}],
+  ['GET', /^\/me$/, async ({ ctx }) => json(200, userView(ctx.user)), {}],
   ['GET', /^\/runs$/, handleRunsList, {}],
   ['GET', /^\/runs\/([^/]+)$/, handleRunsShow, {}],
   ['POST', /^\/run$/, handleRun, { body: 'json' }],
@@ -540,10 +543,13 @@ async function dispatch(req, ctx) {
 /**
  * Create the mock server (not yet listening).
  * @param {{ apiKeys?: string[], delayMs?: number, log?: boolean, maxUploadMb?: number,
- *           runs?: object[], userName?: string }} [options]
+ *           runs?: object[], user?: object, userName?: string }} [options]
  *   `maxUploadMb`: request body limit in MiB (default 100, 0 = no limit).
  *   `runs`: the stored pipeline runs to serve (default: the seed runs).
- *   `userName`: the name `GET /me` returns for the caller (default `lab user`).
+ *   `user`: fields of the user `GET /me` returns for every caller (`id`, `name`, `email`,
+ *     `description`, `role_id`); missing ones come from DEFAULT_USER in users.js. Throws when
+ *     `role_id` is not one of ROLES.
+ *   `userName`: shorthand for `user: { name }`.
  */
 export function createServer({
   apiKeys = [],
@@ -551,14 +557,15 @@ export function createServer({
   log = false,
   maxUploadMb = 100,
   runs = SEED_RUNS,
-  userName = 'lab user',
+  user = {},
+  userName,
 } = {}) {
   const ctx = {
     apiKeys,
     maxUploadMb,
     maxUploadBytes: maxUploadMb > 0 ? Math.floor(maxUploadMb * 1024 * 1024) : 0,
     runs: new Map(runs.map((run) => [run.run_id, run])),
-    userName,
+    user: makeUser({ name: userName, ...user }),
   };
   return http.createServer(async (req, res) => {
     let response;
@@ -596,8 +603,22 @@ function main() {
   const maxUploadMb = Number(process.env.MOCK_MAX_UPLOAD_MB ?? 100);
   const storageDir = process.env.MOCK_STORAGE_DIR;
   const runs = storageDir ? loadRuns(storageDir) : SEED_RUNS;
-  const userName = process.env.MOCK_USER_NAME || undefined;
-  const server = createServer({ apiKeys, delayMs, log: true, maxUploadMb, runs, userName });
+  const roleName = process.env.MOCK_USER_ROLE;
+  const role = roleName ? roleByName(roleName) : undefined;
+  if (roleName && !role) {
+    console.error(
+      `MOCK_USER_ROLE must be one of ${ROLES.map((r) => r.name).join(', ')}, got "${roleName}"`,
+    );
+    process.exit(1);
+  }
+  const user = {
+    name: process.env.MOCK_USER_NAME,
+    email: process.env.MOCK_USER_EMAIL,
+    description: process.env.MOCK_USER_DESCRIPTION,
+    role_id: role?.id,
+  };
+  const server = createServer({ apiKeys, delayMs, log: true, maxUploadMb, runs, user });
+  const served = makeUser(user);
   server.listen(port, host, () => {
     console.log(`Cobalt mock server ${VERSION} listening on http://${host}:${port}`);
     console.log(
@@ -607,6 +628,7 @@ function main() {
     console.log(
       `  runs: ${runs.length} ${storageDir ? `loaded from ${storageDir}/runs` : 'seed runs'}`,
     );
+    console.log(`  user: ${served.name} (${roleById(served.role_id).name})`);
     if (delayMs) console.log(`  delay: ${delayMs} ms`);
   });
 }

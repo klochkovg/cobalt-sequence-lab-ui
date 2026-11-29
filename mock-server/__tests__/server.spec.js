@@ -60,10 +60,17 @@ describe('mock server (no auth)', () => {
     expect(await res.json()).toEqual({ status: 'ok' });
   });
 
-  it('GET /me returns the default user name', async () => {
+  it('GET /me returns the default user with its role', async () => {
     const res = await fetch(baseUrl + '/me');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ name: 'lab user' });
+    expect(await res.json()).toEqual({
+      id: 1,
+      name: 'lab user',
+      email: 'lab.user@example.com',
+      description: '',
+      role_id: 2,
+      role: { id: 2, name: 'user' },
+    });
   });
 
   it('answers CORS preflight requests', async () => {
@@ -745,6 +752,34 @@ describe('mock server (user name)', () => {
 
   it('GET /me returns the configured name', async () => {
     const res = await fetch(baseUrl + '/me');
-    expect(await res.json()).toEqual({ name: 'Ada Lovelace' });
+    expect(await res.json()).toMatchObject({ name: 'Ada Lovelace', role_id: 2 });
+  });
+});
+
+describe('mock server (configured user)', () => {
+  let server;
+  let baseUrl;
+
+  beforeAll(async () => {
+    ({ server, baseUrl } = await startServer({
+      user: { name: 'Ada', email: 'ada@example.com', description: 'Analyst', role_id: 1 },
+    }));
+  });
+  afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+  it('GET /me returns the configured user joined with the admin role', async () => {
+    const res = await fetch(baseUrl + '/me');
+    expect(await res.json()).toEqual({
+      id: 1,
+      name: 'Ada',
+      email: 'ada@example.com',
+      description: 'Analyst',
+      role_id: 1,
+      role: { id: 1, name: 'admin' },
+    });
+  });
+
+  it('refuses a role_id that is not a predefined role', () => {
+    expect(() => createServer({ user: { role_id: 99 } })).toThrow(/unknown role_id 99/);
   });
 });

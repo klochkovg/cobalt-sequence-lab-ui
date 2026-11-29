@@ -125,7 +125,16 @@ describe('App routing', () => {
   it('shows the user name from /api/me at the bottom of the sidebar', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue({ ok: true, json: () => Promise.resolve({ name: 'Ada Lovelace' }) });
+      .mockResolvedValue({ ok: true, json: () =>
+        Promise.resolve({
+          id: 1,
+          name: 'Ada Lovelace',
+          email: 'ada@example.com',
+          description: '',
+          role_id: 2,
+          role: { id: 2, name: 'user' },
+        }),
+    });
     vi.stubGlobal('fetch', fetchMock);
     const { wrapper } = await mountAt('/stats');
     await flushPromises();

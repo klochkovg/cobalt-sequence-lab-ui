@@ -75,5 +75,16 @@ export function formatTime(iso: string | null): string {
   return match ? `${match[1]} ${match[2]}` : iso;
 }
 
-/** The current user, from `GET /api/me`. */
-export type Me = { name: string };
+/** One of the predefined roles (fixed ids: 1 admin, 2 user, 3 guest). */
+export type RoleName = 'admin' | 'user' | 'guest';
+export type Role = { id: number; name: RoleName };
+
+/** The current user, from `GET /api/me`: the user record joined with its role. */
+export type Me = {
+  id: number;
+  name: string;
+  email: string;
+  description: string;
+  role_id: number;
+  role: Role;
+};
