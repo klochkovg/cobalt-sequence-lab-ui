@@ -8,6 +8,8 @@ import NormalizeForm from '../components/NormalizeForm.vue';
 import ValidateForm from '../components/ValidateForm.vue';
 import RunsList from '../components/RunsList.vue';
 import RunDetail from '../components/RunDetail.vue';
+import PipelinesList from '../components/PipelinesList.vue';
+import PipelineDetail from '../components/PipelineDetail.vue';
 import SettingsView from '../views/SettingsView.vue';
 import { createAppRouter } from '../router';
 
@@ -97,8 +99,32 @@ describe('App routing', () => {
     const { wrapper } = await mountAt('/stats');
     const links = wrapper.findAll('aside.sidebar nav[aria-label="Service"] a');
 
-    expect(links.map((a) => a.text())).toEqual(['runs']);
-    expect(links.map((a) => a.attributes('href'))).toEqual(['/runs']);
+    expect(links.map((a) => a.text())).toEqual(['pipelines', 'runs']);
+    expect(links.map((a) => a.attributes('href'))).toEqual(['/pipelines', '/runs']);
+  });
+
+  it('shows the pipelines list on /pipelines', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) }),
+    );
+    const { wrapper } = await mountAt('/pipelines');
+    expect(wrapper.find('main').findComponent(PipelinesList).exists()).toBe(true);
+    expect(wrapper.find('nav[aria-label="Service"] a[aria-current="page"]').text()).toBe(
+      'pipelines',
+    );
+  });
+
+  it('shows a pipeline on /pipelines/:name/:version and keeps the pipelines link active', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
+    const { wrapper } = await mountAt('/pipelines/fold-rna-from-fasta/0.1.0');
+    const detail = wrapper.find('main').findComponent(PipelineDetail);
+
+    expect(detail.exists()).toBe(true);
+    expect(detail.props()).toEqual({ name: 'fold-rna-from-fasta', version: '0.1.0' });
+    expect(wrapper.find('nav[aria-label="Service"] .commands__link--active').text()).toBe(
+      'pipelines',
+    );
   });
 
   it('shows the runs list on /runs', async () => {

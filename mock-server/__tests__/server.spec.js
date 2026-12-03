@@ -783,3 +783,131 @@ describe('mock server (configured user)', () => {
     expect(() => createServer({ user: { role_id: 99 } })).toThrow(/unknown role_id 99/);
   });
 });
+
+describe('mock server (registered pipelines)', () => {
+  let server;
+  let baseUrl;
+
+  const definition = (name, version, extra = '') =>
+    `schema_version: 1\npipeline:\n  name: ${name}\n  version: ${version}\n${extra}tasks:\n  a: {type: stats}\n`;
+  const register = (body) =>
+    fetch(baseUrl + '/pipelines', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    ({ server, baseUrl } = await startServer());
+  });
+  afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+  it('GET /pipelines lists the seed pipelines without their definition', async () => {
+    const res = await fetch(baseUrl + '/pipelines');
+    expect(res.status).toBe(200);
+    const list = await res.json();
+    expect(list.map((p) => `${p.name} ${p.version}`)).toEqual([
+      'fold-rna-from-fasta 0.1.0',
+      'qc-report 1.2.0',
+    ]);
+    expect(list[0]).toEqual({
+      name: 'fold-rna-from-fasta',
+      version: '0.1.0',
+      description: 'Inspect, validate, normalize, then fold each sequence.',
+      created_at: '2026-11-18T09:12:40Z',
+      created_by: 'lab user',
+    });
+  });
+
+  it('GET /pipelines/{name}/{version} returns the definition, or 404', async () => {
+    let res = await fetch(baseUrl + '/pipelines/qc-report/1.2.0');
+    expect(res.status).toBe(200);
+    const pipeline = await res.json();
+    expect(pipeline).toMatchObject({ name: 'qc-report', version: '1.2.0', created_by: null });
+    expect(pipeline.definition).toMatch(/^schema_version: 1\n/);
+
+    res = await fetch(baseUrl + '/pipelines/nope/1');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ detail: 'pipeline not found: nope 1' });
+  });
+
+  it('POST /pipelines registers a definition once, then answers 409', async () => {
+    const text = definition('my-pipe', '0.10.0', '  description: "A # test"  # comment\n');
+    let res = await register({ pipeline: text });
+    expect(res.status).toBe(201);
+    const created = await res.json();
+    expect(created).toEqual({
+      name: 'my-pipe',
+      version: '0.10.0',
+      description: 'A # test',
+      created_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
+      created_by: null,
+    });
+
+    res = await fetch(baseUrl + '/pipelines/my-pipe/0.10.0');
+    expect((await res.json()).definition).toBe(text);
+
+    await register({ pipeline: definition('my-pipe', '0.2.0') });
+    const list = await (await fetch(baseUrl + '/pipelines')).json();
+    // Versions sort as text: 0.10.0 before 0.2.0.
+    expect(list.filter((p) => p.name === 'my-pipe').map((p) => p.version)).toEqual([
+      '0.10.0',
+      '0.2.0',
+    ]);
+
+    res = await register({ pipeline: text });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ detail: 'pipeline already exists: my-pipe 0.10.0' });
+  });
+
+  it('POST /pipelines accepts a flow-style header', async () => {
+    const res = await register({
+      pipeline: 'schema_version: 1\npipeline: {name: flow, version: "2"}\ntasks:\n  a: {type: x}\n',
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ name: 'flow', version: '2', description: '' });
+  });
+
+  it.each([
+    ['a bad version', definition('x', 'a/b'), /^invalid pipeline version 'a\/b': use letters/],
+    ['an unknown key', `${definition('x', '1')}extra: 1\n`, /^extra: unknown key$/],
+    [
+      'an unknown header key',
+      definition('x', '1', '  owner: me\n'),
+      /^pipeline.owner: unknown key$/,
+    ],
+    ['no header', 'schema_version: 1\ntasks:\n  a: {type: x}\n', /^pipeline: required$/],
+    ['schema version 2', definition('x', '1').replace(': 1', ': 2'), /^schema_version: /],
+    ['no tasks', 'schema_version: 1\npipeline: {name: x, version: "1"}\ntasks: {}\n', /^tasks: /],
+    ['not a mapping', 'just text', /^definition: expected a mapping/],
+    ['tab indentation', 'schema_version: 1\npipeline:\n\tname: x\n', /^invalid YAML: /],
+  ])('POST /pipelines rejects %s with a string 422', async (_, text, message) => {
+    const res = await register({ pipeline: text });
+    expect(res.status).toBe(422);
+    expect((await res.json()).detail).toMatch(message);
+  });
+
+  it('POST /pipelines without the field gives a validation error list', async () => {
+    const res = await register({});
+    expect(res.status).toBe(422);
+    expect((await res.json()).detail[0]).toMatchObject({
+      type: 'missing',
+      loc: ['body', 'pipeline'],
+    });
+  });
+
+  it('records the user as created_by when API keys are on', async () => {
+    const keyed = await startServer({ apiKeys: ['k'], userName: 'Ada' });
+    try {
+      const res = await fetch(keyed.baseUrl + '/pipelines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': 'k' },
+        body: JSON.stringify({ pipeline: definition('mine', '1') }),
+      });
+      expect(res.status).toBe(201);
+      expect((await res.json()).created_by).toBe('Ada');
+    } finally {
+      await new Promise((resolve) => keyed.server.close(resolve));
+    }
+  });
+});

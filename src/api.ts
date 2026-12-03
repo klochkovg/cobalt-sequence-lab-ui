@@ -68,6 +68,19 @@ export async function getJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** POST a JSON body (e.g. `/pipelines`) and return the JSON response (errors as in `post`). */
+export async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(await errorMessage(response));
+  }
+  return (await response.json()) as T;
+}
+
 /** Show an ISO 8601 UTC time as `YYYY-MM-DD HH:MM:SS`; null becomes EMPTY. */
 export function formatTime(iso: string | null): string {
   if (iso === null || iso === '') return EMPTY;

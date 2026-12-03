@@ -7,10 +7,12 @@
 //   MOCK_DELAY_MS=800 npm run mock            # slow every response down (to test loading states)
 //   MOCK_MAX_UPLOAD_MB=1 npm run mock         # upload limit (default 100, 0 = no limit)
 //   MOCK_STORAGE_DIR=.cobalt-server npm run mock  # serve the runs stored there, not the seed runs
+//                                             # (registered pipelines always start from the seeds)
 //   MOCK_USER_NAME="Ada Lovelace" MOCK_USER_EMAIL=ada@example.com MOCK_USER_ROLE=admin npm run mock
 //                                             # the user GET /api/me returns (also MOCK_USER_DESCRIPTION)
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { PipelineError, PipelineStore, SEED_PIPELINES } from './pipelines.js';
 import { SEED_RUNS, loadRuns, runSummary, sortRunsNewestFirst } from './runs.js';
 import {
   CobaltError,
@@ -375,6 +377,37 @@ async function handleRunsShow({ match, ctx }) {
   return run ? json(200, run) : detail(404, `run not found: ${runId}`);
 }
 
+async function handlePipelinesList({ ctx }) {
+  return json(200, ctx.pipelines.list());
+}
+
+/** A path segment, percent-decoded (a malformed escape is kept as it is). */
+function segment(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+async function handlePipelinesShow({ match, ctx }) {
+  const [name, version] = [segment(match[1]), segment(match[2])];
+  const pipeline = ctx.pipelines.get(name, version);
+  return pipeline ? json(200, pipeline) : detail(404, `pipeline not found: ${name} ${version}`);
+}
+
+async function handlePipelinesAdd({ body, ctx }) {
+  const { pipeline } = validateJsonBody(body, { pipeline: { kind: 'string' } });
+  // Like the server: a caller with an account (here: any caller once API keys are on) is recorded.
+  const createdBy = ctx.apiKeys.length > 0 ? ctx.user.name : null;
+  try {
+    return json(201, ctx.pipelines.add(pipeline, createdBy));
+  } catch (err) {
+    if (err instanceof PipelineError) return detail(err.status, err.message);
+    throw err;
+  }
+}
+
 const notImplemented = (command) => detail(501, `cobalt ${command} is not implemented yet`);
 
 async function handleRun({ body }) {
@@ -410,6 +443,9 @@ const ROUTES = [
   ['POST', /^\/stats$/, handleStats, { body: 'form' }],
   ['POST', /^\/normalize$/, handleNormalize, { body: 'form' }],
   ['GET', /^\/me$/, async ({ ctx }) => json(200, userView(ctx.user)), {}],
+  ['GET', /^\/pipelines$/, handlePipelinesList, {}],
+  ['GET', /^\/pipelines\/([^/]+)\/([^/]+)$/, handlePipelinesShow, {}],
+  ['POST', /^\/pipelines$/, handlePipelinesAdd, { body: 'json' }],
   ['GET', /^\/runs$/, handleRunsList, {}],
   ['GET', /^\/runs\/([^/]+)$/, handleRunsShow, {}],
   ['POST', /^\/run$/, handleRun, { body: 'json' }],
@@ -543,8 +579,10 @@ async function dispatch(req, ctx) {
 /**
  * Create the mock server (not yet listening).
  * @param {{ apiKeys?: string[], delayMs?: number, log?: boolean, maxUploadMb?: number,
- *           runs?: object[], user?: object, userName?: string }} [options]
+ *           pipelines?: object[], runs?: object[], user?: object, userName?: string }} [options]
  *   `maxUploadMb`: request body limit in MiB (default 100, 0 = no limit).
+ *   `pipelines`: the registered pipelines to start with (default: the seed pipelines); each
+ *     `{ name, version, description, definition, created_at, created_by }`.
  *   `runs`: the stored pipeline runs to serve (default: the seed runs).
  *   `user`: fields of the user `GET /me` returns for every caller (`id`, `name`, `email`,
  *     `description`, `role_id`); missing ones come from DEFAULT_USER in users.js. Throws when
@@ -556,6 +594,7 @@ export function createServer({
   delayMs = 0,
   log = false,
   maxUploadMb = 100,
+  pipelines = SEED_PIPELINES,
   runs = SEED_RUNS,
   user = {},
   userName,
@@ -564,6 +603,7 @@ export function createServer({
     apiKeys,
     maxUploadMb,
     maxUploadBytes: maxUploadMb > 0 ? Math.floor(maxUploadMb * 1024 * 1024) : 0,
+    pipelines: new PipelineStore(pipelines),
     runs: new Map(runs.map((run) => [run.run_id, run])),
     user: makeUser({ name: userName, ...user }),
   };
@@ -629,6 +669,7 @@ function main() {
       `  runs: ${runs.length} ${storageDir ? `loaded from ${storageDir}/runs` : 'seed runs'}`,
     );
     console.log(`  user: ${served.name} (${roleById(served.role_id).name})`);
+    console.log(`  pipelines: ${SEED_PIPELINES.length} seed pipelines (kept in memory)`);
     if (delayMs) console.log(`  delay: ${delayMs} ms`);
   });
 }

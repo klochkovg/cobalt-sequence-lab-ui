@@ -339,3 +339,30 @@ button {
   min-width: 21ch; // `YYYY-MM-DD HH:MM:SS`
   white-space: nowrap;
 }
+
+// Buttons above a list (add, refresh).
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+// Runs page: confirmation after registering a pipeline from the dialog.
+.notice {
+  margin: 18px 0 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--success);
+}
+
+// Pipelines list: names and versions stay on one line.
+.pipelines .pipelines__name,
+.pipelines .pipelines__version {
+  white-space: nowrap;
+}
+
+// A pipeline's YAML: taller than the file previews.
+.definition {
+  max-height: 70vh;
+}

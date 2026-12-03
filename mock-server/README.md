@@ -37,6 +37,9 @@ CORS is always enabled for any origin, and the `/normalize` result headers are e
 | POST   | `/api/stats`               | Rows from `file` uploads or a `sequence`, with `sort`/`desc`; field errors for neither/both                   |
 | POST   | `/api/normalize`           | Plain-text `fasta`, `fastq` or `genbank` with `Content-Disposition` and `X-Records-*` headers                 |
 | GET    | `/api/me`                  | The current user `{ id, name, email, description, role_id, role: { id, name } }` (`MOCK_USER_*`)              |
+| GET    | `/api/pipelines`           | Registered pipelines (no `definition`), by name, then version as text                                         |
+| GET    | `/api/pipelines/{n}/{v}`   | One registered pipeline with its `definition`; `404 "pipeline not found: <n> <v>"`                            |
+| POST   | `/api/pipelines`           | Register `{ "pipeline": "<yaml>" }`: `201`, `409` for a registered version, `422` for a bad definition          |
 | GET    | `/api/runs`                | Run summaries, newest first                                                                                   |
 | GET    | `/api/runs/{run_id}`       | One run with its tasks; `404 "run not found: <id>"`                                                           |
 | POST   | `/api/run`, `/api/foldrna` | Validate the JSON body (`422` field errors), then `501` stubs                                                 |
@@ -79,3 +82,11 @@ COBALT_API_URL=http://127.0.0.1:9000 COBALT_API_KEY=key1 npm run dev
 `--api-prefix ""`.
 
 The proxy adds `X-API-Key` on the server side, so the key never reaches the browser.
+
+### Registered pipelines
+
+The mock starts with the two pipelines of the seed runs ([`pipelines.js`](pipelines.js)) and keeps
+the ones you register in memory until it stops. It has no YAML parser: it reads the `pipeline:`
+header and checks the main rules (allowed top-level keys, `schema_version: 1`, name and version
+usable as directory names, at least one task), but not `${...}` references or dependency cycles.
+`created_by` is the mock user's name when `MOCK_API_KEYS` is set, else `null`.

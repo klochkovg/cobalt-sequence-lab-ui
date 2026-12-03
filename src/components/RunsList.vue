@@ -2,10 +2,15 @@
 import { onMounted, ref } from 'vue';
 import { formatTime, getJson } from '../api';
 import { STATUSES, runPath, type RunSummary } from '../runs';
+import { pipelinePath, type RegisteredPipeline } from '../pipelines';
+import PipelineDialog from './PipelineDialog.vue';
 
 const runs = ref<RunSummary[] | null>(null);
 const error = ref<string | null>(null);
 const loading = ref(false);
+const adding = ref(false);
+/** The pipeline last registered from this page, for the confirmation line. */
+const registered = ref<RegisteredPipeline | null>(null);
 
 /** Non-zero task counts, e.g. `1 succeeded · 2 pending`. */
 function taskCounts(counts: RunSummary['tasks']): string {
@@ -31,9 +36,22 @@ onMounted(load);
 
 <template>
   <div>
-    <button type="button" class="btn" :disabled="loading" @click="load">
-      {{ loading ? 'loading…' : 'refresh' }}
-    </button>
+    <div class="toolbar">
+      <button type="button" class="btn" :disabled="loading" @click="load">
+        {{ loading ? 'loading…' : 'refresh' }}
+      </button>
+      <button type="button" class="btn" @click="adding = true">add pipeline</button>
+    </div>
+
+    <!-- Runs don't refer to registered pipelines yet, so registering one doesn't reload the runs. -->
+    <PipelineDialog :open="adding" @close="adding = false" @registered="registered = $event" />
+
+    <p v-if="registered" class="notice" role="status">
+      registered {{ registered.name }} {{ registered.version }} ·
+      <RouterLink :to="pipelinePath(registered.name, registered.version)" class="link--underline"
+        >view</RouterLink
+      >
+    </p>
 
     <p v-if="error" class="error">Error: {{ error }}</p>
 

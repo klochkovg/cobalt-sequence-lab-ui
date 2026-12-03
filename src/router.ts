@@ -12,13 +12,15 @@ import ValidateView from './views/ValidateView.vue';
 import CommandPlaceholderView from './views/CommandPlaceholderView.vue';
 import RunsView from './views/RunsView.vue';
 import RunView from './views/RunView.vue';
+import PipelinesView from './views/PipelinesView.vue';
+import PipelineView from './views/PipelineView.vue';
 import SettingsView from './views/SettingsView.vue';
 
 /** API commands with a page each, in menu order. Page paths never start with /api. */
 export const COMMANDS = ['stats', 'inspect', 'normalize', 'validate'] as const;
 
-/** Service pages (pipeline runs), in menu order. */
-export const SERVICES = ['runs'] as const;
+/** Service pages (registered pipelines, pipeline runs), in menu order. */
+export const SERVICES = ['pipelines', 'runs'] as const;
 
 /** Commands that have a page; the rest show CommandPlaceholderView. */
 const PAGES: Partial<Record<(typeof COMMANDS)[number], Component>> = {
@@ -36,7 +38,14 @@ export const routes: RouteRecordRaw[] = [
       ? { path: `/${command}`, component: page }
       : { path: `/${command}`, component: CommandPlaceholderView, props: { command } };
   }),
-  // Nested, so the `runs` menu link stays active on a run's page.
+  // Nested, so the menu link stays active on a pipeline's or a run's page.
+  {
+    path: '/pipelines',
+    children: [
+      { path: '', component: PipelinesView },
+      { path: ':name/:version', component: PipelineView, props: true },
+    ],
+  },
   {
     path: '/runs',
     children: [

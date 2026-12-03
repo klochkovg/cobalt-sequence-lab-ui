@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import RunsList from '../RunsList.vue';
+import PipelineDialog from '../PipelineDialog.vue';
 
 function jsonResponse(status: number, body: unknown, statusText = '') {
   return {
@@ -99,5 +100,41 @@ describe('RunsList', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+  });
+});
+
+describe('RunsList: add pipeline', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the pipeline dialog and links to the registered pipeline', async () => {
+    const { wrapper, fetchMock } = await mountWith(jsonResponse(200, RUNS));
+    const dialog = wrapper.findComponent(PipelineDialog);
+    expect(dialog.props('open')).toBe(false);
+    expect(wrapper.find('.notice').exists()).toBe(false);
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'add pipeline')!
+      .trigger('click');
+    expect(dialog.props('open')).toBe(true);
+
+    dialog.vm.$emit('registered', {
+      name: 'qc-report',
+      version: '1.3.0',
+      description: '',
+      created_at: '2026-12-03T18:50:13Z',
+      created_by: null,
+    });
+    dialog.vm.$emit('close');
+    await flushPromises();
+
+    expect(dialog.props('open')).toBe(false);
+    expect(wrapper.get('.notice').text()).toBe('registered qc-report 1.3.0 · view');
+    const link = wrapper.findAllComponents(RouterLinkStub).find((l) => l.text() === 'view')!;
+    expect(link.props('to')).toBe('/pipelines/qc-report/1.3.0');
+    // Runs don't refer to registered pipelines yet: the list isn't reloaded.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
