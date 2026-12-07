@@ -13,7 +13,8 @@
     "type-check": "vue-tsc --build",
     "format": "prettier --write src/",
     "mock": "node mock-server/server.js",
-    "mock:watch": "node --watch mock-server/server.js"
+    "mock:watch": "node --watch mock-server/server.js",
+    "demo": "node mock-server/demo.js"
   },
   "engines": {
     "node": "^22.18.0 || >=24.12.0"

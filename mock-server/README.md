@@ -90,3 +90,21 @@ the ones you register in memory until it stops. It has no YAML parser: it reads 
 header and checks the main rules (allowed top-level keys, `schema_version: 1`, name and version
 usable as directory names, at least one task), but not `${...}` references or dependency cycles.
 `created_by` is the mock user's name when `MOCK_API_KEYS` is set, else `null`.
+
+## Demo deployment (Render)
+
+`demo.js` serves the built UI (`dist/`) and this mock on one origin, so the app can be hosted
+without the Python backend. `/api` and `/api/...` go to the mock (the `MOCK_*` variables above
+apply); every other path serves a file from `dist/`, or `dist/index.html` for page routes.
+
+```bash
+npm run build-only && npm run demo    # http://localhost:8080 (PORT and HOST change it)
+```
+
+To host it on a free [Render](https://render.com) web service with `render.yaml`:
+
+1. Push the repo to GitHub, GitLab or Bitbucket.
+2. In the Render dashboard choose **New → Blueprint** and pick the repo.
+3. Open `https://<service name>.onrender.com`. A free service sleeps after ~15 minutes idle,
+   and the first request then takes 30–60 s. Pipelines added in the demo live in memory and are
+   gone after a restart or sleep.

@@ -577,7 +577,8 @@ async function dispatch(req, ctx) {
 }
 
 /**
- * Create the mock server (not yet listening).
+ * Create the mock's request listener `(req, res) => void`, e.g. to mount it in another server.
+ * Takes the same options as createServer.
  * @param {{ apiKeys?: string[], delayMs?: number, log?: boolean, maxUploadMb?: number,
  *           pipelines?: object[], runs?: object[], user?: object, userName?: string }} [options]
  *   `maxUploadMb`: request body limit in MiB (default 100, 0 = no limit).
@@ -589,7 +590,7 @@ async function dispatch(req, ctx) {
  *     `role_id` is not one of ROLES.
  *   `userName`: shorthand for `user: { name }`.
  */
-export function createServer({
+export function createHandler({
   apiKeys = [],
   delayMs = 0,
   log = false,
@@ -607,7 +608,7 @@ export function createServer({
     runs: new Map(runs.map((run) => [run.run_id, run])),
     user: makeUser({ name: userName, ...user }),
   };
-  return http.createServer(async (req, res) => {
+  return async (req, res) => {
     let response;
     try {
       response = await dispatch(req, ctx);
@@ -629,21 +630,28 @@ export function createServer({
     res.writeHead(response.status, headers);
     res.end(body);
     if (log) console.log(`${req.method} ${req.url} → ${response.status}`);
-  });
+  };
 }
 
-function main() {
-  const port = Number(process.env.MOCK_PORT ?? 8001);
-  const host = process.env.MOCK_HOST ?? '127.0.0.1';
-  const apiKeys = (process.env.MOCK_API_KEYS ?? '')
+/** Create the mock server (not yet listening); see createHandler for the options. */
+export function createServer(options = {}) {
+  return http.createServer(createHandler(options));
+}
+
+/**
+ * createServer options from the MOCK_* environment variables (see README.md), plus
+ * `storageDir`. Exits the process when MOCK_USER_ROLE is not a known role.
+ */
+export function optionsFromEnv(env = process.env) {
+  const apiKeys = (env.MOCK_API_KEYS ?? '')
     .split(',')
     .map((k) => k.trim())
     .filter(Boolean);
-  const delayMs = Number(process.env.MOCK_DELAY_MS ?? 0);
-  const maxUploadMb = Number(process.env.MOCK_MAX_UPLOAD_MB ?? 100);
-  const storageDir = process.env.MOCK_STORAGE_DIR;
+  const delayMs = Number(env.MOCK_DELAY_MS ?? 0);
+  const maxUploadMb = Number(env.MOCK_MAX_UPLOAD_MB ?? 100);
+  const storageDir = env.MOCK_STORAGE_DIR;
   const runs = storageDir ? loadRuns(storageDir) : SEED_RUNS;
-  const roleName = process.env.MOCK_USER_ROLE;
+  const roleName = env.MOCK_USER_ROLE;
   const role = roleName ? roleByName(roleName) : undefined;
   if (roleName && !role) {
     console.error(
@@ -652,12 +660,20 @@ function main() {
     process.exit(1);
   }
   const user = {
-    name: process.env.MOCK_USER_NAME,
-    email: process.env.MOCK_USER_EMAIL,
-    description: process.env.MOCK_USER_DESCRIPTION,
+    name: env.MOCK_USER_NAME,
+    email: env.MOCK_USER_EMAIL,
+    description: env.MOCK_USER_DESCRIPTION,
     role_id: role?.id,
   };
-  const server = createServer({ apiKeys, delayMs, log: true, maxUploadMb, runs, user });
+  return { apiKeys, delayMs, maxUploadMb, runs, storageDir, user };
+}
+
+function main() {
+  const port = Number(process.env.MOCK_PORT ?? 8001);
+  const host = process.env.MOCK_HOST ?? '127.0.0.1';
+  const options = optionsFromEnv();
+  const { apiKeys, delayMs, maxUploadMb, runs, storageDir, user } = options;
+  const server = createServer({ ...options, log: true });
   const served = makeUser(user);
   server.listen(port, host, () => {
     console.log(`Cobalt mock server ${VERSION} listening on http://${host}:${port}`);

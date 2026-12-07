@@ -1,0 +1,18 @@
+# Render Blueprint: a public demo of the UI with the mock API (no Python backend).
+# Render dashboard → New → Blueprint → pick this repo. See mock-server/README.md.
+services:
+  - type: web
+    name: cobalt-sequence-lab-ui
+    runtime: node
+    plan: free
+    # vite and the Vue plugin are devDependencies; build-only skips the vue-tsc type check.
+    buildCommand: npm ci --include=dev && npm run build-only
+    startCommand: npm run demo
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: MOCK_MAX_UPLOAD_MB
+        value: '20'
+      - key: MOCK_USER_NAME
+        value: Demo user
